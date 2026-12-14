@@ -386,25 +386,12 @@ LRESULT CALLBACK vddProc(HWND w, UINT msg, WPARAM a, LPARAM b) {
             return 0;
         }
         if (id == VddInstall && !dialogs.vddBusy) {
-            dialogs.vddBusy = true;
-            EnableWindow(dialogs.vddInstallBtn, FALSE);
-            EnableWindow(dialogs.vddCancelBtn, FALSE);
-            ShowWindow(dialogs.vddInstallBtn, SW_HIDE);
-            ShowWindow(dialogs.vddCancelBtn, SW_HIDE);
-            SetWindowTextW(dialogs.vddStatusLbl, T(tv::i18n::Key::VddDownloading).c_str());
-            InvalidateRect(w, nullptr, FALSE);
-            UpdateWindow(w);
-            HWND owner = mainWindow;
-            HWND dlg = w;
-            std::thread([owner, dlg] {
-                auto res = std::make_unique<tv::vdd::InstallResult>(
-                    tv::vdd::downloadAndInstallDriver(dlg, 1920, 1080, true, [owner](const std::string &stage) {
-                        WPARAM code = (stage == "downloading") ? 0 : (stage == "verifying") ? 1 : 2;
-                        PostMessageW(owner, vddStageMsg, code, 0);
-                    }));
-                if (PostMessageW(owner, vddInstallDone, 0, (LPARAM)res.get()))
-                    res.release();
-            }).detach();
+            MessageBoxW(w,
+                        L"This build does not download the virtual display driver.\r\n\r\n"
+                        L"Install Virtual-Display-Driver 26.12.3 (x64 Driver Only) yourself from\r\n"
+                        L"https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/tag/26.12.3\r\n"
+                        L"Then add the virtual display again.",
+                        L"Virtual display driver", MB_ICONINFORMATION);
             return 0;
         }
         break;
@@ -471,131 +458,8 @@ void triggerVirtualDisplayAction() {
     }).detach();
 }
 
-// --- Software Update ---
+void startUpdateCheck(bool) {}
 
-void startUpdateCheck(bool manual) {
-    if (dialogs.updateCheckBusy || dialogs.updateApplyBusy)
-        return;
-    dialogs.updateCheckBusy = true;
-    HWND owner = mainWindow;
-    std::string lang = model.language;
-    std::string skipped = model.skippedUpdateVersion;
-    std::thread([owner, lang, manual, skipped] {
-        bool hostReachable = false;
-        auto result = std::make_unique<tv::updater::CheckResult>();
-        if (auto hostDoc = requestHostUpdateCheck(manual, hostReachable)) {
-            auto root = hostDoc->root();
-            result->ok = root.boolean("ok", false);
-            result->updateAvailable = root.boolean("updateAvailable", false);
-            result->currentVersion = root.str("currentVersion", tv::updater::currentVersion());
-            result->error = root.str("error");
-            if (auto u = root["update"]; u.isObject()) {
-                result->info.version = u.str("available");
-                result->info.notes = u.str("notes");
-            }
-        } else if (!hostReachable) {
-            *result = tv::updater::checkForUpdates(lang, manual, skipped);
-        } else {
-            result->currentVersion = tv::updater::currentVersion();
-            result->error = "Host update check failed.";
-        }
-        if (PostMessageW(owner, updateChecked, manual ? 1 : 0, (LPARAM)result.get()))
-            result.release();
-    }).detach();
-}
-
-void startUpdateInstall() {
-    if (dialogs.updateApplyBusy) return;
-    dialogs.updateApplyBusy = true;
-    model.updateState = "downloading";
-    model.updateProgress = 0.0;
-    render();
-
-    HWND owner = mainWindow;
-    auto fallbackInfo = dialogs.activeUpdateInfo;
-    std::string lang = model.language;
-    DWORD pid = GetCurrentProcessId();
-    std::thread([owner, fallbackInfo, lang, pid] {
-        bool hostReachable = false;
-        auto started = startHostUpdateInstall(true, pid, hostReachable);
-        auto result = std::make_unique<tv::updater::ApplyResult>();
-        if (started) {
-            bool sawInstalling = false;
-            tv::updater::ApplyStage lastStage = tv::updater::ApplyStage::Downloading;
-            int lastPermille = -1;
-            const ULONGLONG deadline = GetTickCount64() + 10ULL * 60ULL * 1000ULL;
-            while (GetTickCount64() < deadline) {
-                Sleep(250);
-                auto stDoc = fetchHostUpdateState();
-                if (!stDoc) {
-                    if (sawInstalling) {
-                        result->ok = true;
-                    } else {
-                        result->error = "Lost connection to TailRemote host during update.";
-                    }
-                    break;
-                }
-                auto upd = stDoc->root()["update"];
-                std::string phase = upd.str("state", "idle");
-                if (phase == "downloading") {
-                    int permille = std::clamp(int(upd.num("progress", 0.0) * 1000.0), 0, 1000);
-                    if (lastStage != tv::updater::ApplyStage::Downloading || permille != lastPermille) {
-                        lastStage = tv::updater::ApplyStage::Downloading;
-                        lastPermille = permille;
-                        PostMessageW(owner, updateStageMsg, static_cast<WPARAM>(lastStage), LPARAM(permille));
-                    }
-                } else if (phase == "verifying" && lastStage != tv::updater::ApplyStage::Verifying) {
-                    lastStage = tv::updater::ApplyStage::Verifying;
-                    PostMessageW(owner, updateStageMsg, static_cast<WPARAM>(lastStage), 1000);
-                } else if (phase == "installing") {
-                    sawInstalling = true;
-                    if (lastStage != tv::updater::ApplyStage::Installing) {
-                        lastStage = tv::updater::ApplyStage::Installing;
-                        PostMessageW(owner, updateStageMsg, static_cast<WPARAM>(lastStage), 1000);
-                    }
-                } else if (phase == "error") {
-                    result->error = upd.str("error", "Update failed.");
-                    break;
-                } else if (phase == "idle" || phase == "available") {
-                    if (sawInstalling) {
-                        result->ok = true;
-                    } else {
-                        result->error = "Update did not complete.";
-                    }
-                    break;
-                }
-            }
-            if (!result->ok && result->error.empty()) {
-                result->error = "Update timed out.";
-            }
-        } else if (!hostReachable) {
-            std::optional<tv::updater::UpdateInfo> offlineInfo = fallbackInfo;
-            if (!offlineInfo || offlineInfo->urls.empty() || offlineInfo->sha256.empty()) {
-                auto refreshed = tv::updater::checkForUpdates(lang, true, "");
-                if (refreshed.ok && refreshed.updateAvailable) {
-                    offlineInfo = std::move(refreshed.info);
-                } else {
-                    result->error = refreshed.error.empty() ? "No update available." : refreshed.error;
-                }
-            }
-            if (offlineInfo && !offlineInfo->urls.empty() && !offlineInfo->sha256.empty()) {
-                *result = tv::updater::downloadAndApplyUpdate(
-                    *offlineInfo, true, pid,
-                    [owner](tv::updater::ApplyStage st) {
-                        PostMessageW(owner, updateStageMsg, static_cast<WPARAM>(st), 0);
-                    },
-                    [owner](double p) {
-                        int permille = std::clamp(int(p * 1000.0), 0, 1000);
-                        PostMessageW(owner, updateStageMsg, static_cast<WPARAM>(tv::updater::ApplyStage::Downloading),
-                                     LPARAM(permille));
-                    });
-            }
-        } else {
-            result->error = "No update available.";
-        }
-        if (PostMessageW(owner, updateApplied, 0, (LPARAM)result.get()))
-            result.release();
-    }).detach();
-}
+void startUpdateInstall() {}
 
 } // namespace panel_ui

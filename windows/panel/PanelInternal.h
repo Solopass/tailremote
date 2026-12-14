@@ -1,7 +1,7 @@
 #pragma once
 #include "Model.h"
 #include "I18n.h"
-#include "Updater.h"
+#include "Version.h"
 #include "VirtualDisplay.h"
 #include <windowsx.h>
 #include <commctrl.h>
@@ -118,7 +118,6 @@ struct DialogState {
     bool portHintError = false;
     bool portApplying = false;
 
-    std::optional<tv::updater::UpdateInfo> activeUpdateInfo;
     std::string activeUpdateCurrentVer;
     bool updateCheckBusy = false, updateApplyBusy = false;
     float updateSpinAngle = 0.0f;

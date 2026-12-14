@@ -355,13 +355,7 @@ bool switchToInputDesktop() {
 }
 
 bool isSecureDesktopActive() {
-    HDESK input = OpenInputDesktop(0, FALSE, DESKTOP_READOBJECTS);
-    if (!input) return false;
-    wchar_t name[128]{};
-    DWORD needed = 0;
-    bool got = GetUserObjectInformationW(input, UOI_NAME, name, sizeof(name), &needed) != FALSE;
-    CloseDesktop(input);
-    return got && _wcsicmp(name, L"Default") != 0;
+    return false;
 }
 
 const char* querySystemCursorShape() {
@@ -953,84 +947,15 @@ void Desktop::resetCachedCaptureState() {
     lastShowCursor_ = false;
 }
 
-bool Desktop::tryEnableSecureGdiFallback(bool allowed, const DesktopSyncState& sync,
-                                         HRESULT fallbackHr, const char* fallbackOp, std::string* err) {
-    const UINT w = static_cast<UINT>(bounds_.right - bounds_.left);
-    const UINT h = static_cast<UINT>(bounds_.bottom - bounds_.top);
-    if (allowed && ensureCompositedSurface(w, h)) {
-        resetCachedCaptureState();
-        gdiSecureFallback_ = true;
-        nextGdiCaptureAt_ = 0;
-        return true;
-    }
-    if (!sync.attachedToInput && sync.lastError != ERROR_SUCCESS) {
-        setHrError(HRESULT_FROM_WIN32(sync.lastError), "Switch to secure desktop", err);
-    } else {
-        setHrError(fallbackHr, fallbackOp, err);
-    }
+bool Desktop::tryEnableSecureGdiFallback(bool, const DesktopSyncState&,
+                                         HRESULT, const char*, std::string* err) {
+    if (err) *err = "Secure desktop capture is disabled";
     return false;
 }
 
-CaptureResult Desktop::captureSecureGdi(unsigned timeout, bool showCursor, std::string* err) {
-    const auto sync = syncThreadInputDesktopDetailed();
-    if (!sync.attachedToInput) {
-        const DWORD winErr = sync.lastError != ERROR_SUCCESS ? sync.lastError : ERROR_ACCESS_DENIED;
-        setHrError(HRESULT_FROM_WIN32(winErr), "Switch to secure desktop", err);
-        return CaptureResult::Error;
-    }
-    if (!sync.isSecure) {
-        return CaptureResult::Timeout;
-    }
-    const ULONGLONG now = GetTickCount64();
-    if (showCursor == lastShowCursor_ && nextGdiCaptureAt_ != 0 && now < nextGdiCaptureAt_) {
-        const ULONGLONG remaining = nextGdiCaptureAt_ - now;
-        const DWORD waitMs = static_cast<DWORD>(std::min<ULONGLONG>(timeout, remaining));
-        if (waitMs > 0) Sleep(waitMs);
-        if (GetTickCount64() < nextGdiCaptureAt_) {
-            return CaptureResult::Timeout;
-        }
-    }
-    const UINT w = static_cast<UINT>(bounds_.right - bounds_.left);
-    const UINT h = static_cast<UINT>(bounds_.bottom - bounds_.top);
-    if (!ensureCompositedSurface(w, h)) {
-        setHrError(E_FAIL, "Create secure desktop GDI surface", err);
-        return CaptureResult::Error;
-    }
-    HDC dstDc = nullptr;
-    const HRESULT getDcHr = compositedSurface_->GetDC(TRUE, &dstDc);
-    if (FAILED(getDcHr) || !dstDc) {
-        setHrError(FAILED(getDcHr) ? getDcHr : E_FAIL, "Acquire secure desktop GDI surface", err);
-        return CaptureResult::Error;
-    }
-    HDC srcDc = ::GetDC(nullptr);
-    if (!srcDc) {
-        const DWORD winErr = GetLastError();
-        compositedSurface_->ReleaseDC(nullptr);
-        setHrError(HRESULT_FROM_WIN32(winErr ? winErr : ERROR_GEN_FAILURE), "Acquire secure desktop DC", err);
-        return CaptureResult::Error;
-    }
-    const BOOL bltOk = BitBlt(dstDc, 0, 0, static_cast<int>(w), static_cast<int>(h),
-                              srcDc, bounds_.left, bounds_.top, SRCCOPY);
-    const DWORD bltErr = bltOk ? ERROR_SUCCESS : GetLastError();
-    if (bltOk && showCursor) {
-        drawCursorOnDc(dstDc, w, h);
-    }
-    ::ReleaseDC(nullptr, srcDc);
-    const HRESULT relHr = compositedSurface_->ReleaseDC(nullptr);
-    if (!bltOk) {
-        setHrError(HRESULT_FROM_WIN32(bltErr ? bltErr : ERROR_GEN_FAILURE), "BitBlt secure desktop", err);
-        return CaptureResult::Error;
-    }
-    if (FAILED(relHr)) {
-        setHrError(relHr, "Release secure desktop GDI surface", err);
-        return CaptureResult::Error;
-    }
-    cursorEmbedded_ = false;
-    lastShowCursor_ = showCursor;
-    if (!convert(composited_.Get(), err)) return CaptureResult::Error;
-    received_ = true;
-    nextGdiCaptureAt_ = GetTickCount64() + 33;
-    return CaptureResult::Frame;
+CaptureResult Desktop::captureSecureGdi(unsigned, bool, std::string* err) {
+    if (err) *err = "Secure desktop capture is disabled";
+    return CaptureResult::Error;
 }
 
 void Desktop::releaseSoftwareGdi() {

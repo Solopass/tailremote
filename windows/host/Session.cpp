@@ -214,8 +214,8 @@ bool Session::answer(const std::string& offer, const std::string& ip, bool audio
         return false;
     }
     if (ip.empty()) {
-        errOut = direct ? "No local network interface IP available"
-                        : "No Tailscale IPv4 address available";
+        errOut = "No Tailscale IPv4 address available";
+        (void)direct;
         return false;
     }
 
@@ -256,7 +256,7 @@ bool Session::answer(const std::string& offer, const std::string& ip, bool audio
         }
 
         tailrtc_set_preferred_codec(transport_, wantH265 ? "H265" : "H264");
-        const bool tailscaleOnly = !direct && ip != "127.0.0.1" && ip != "::1";
+        const bool tailscaleOnly = ip != "127.0.0.1" && ip != "::1";
         tailrtc_set_tailscale_only(transport_, tailscaleOnly ? 1 : 0);
         tailrtc_set_bitrate_limits(transport_, 300000u, static_cast<uint32_t>(std::max(300000, maxBitrate_)));
 

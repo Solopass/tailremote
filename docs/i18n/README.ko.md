@@ -42,14 +42,6 @@
 
 ## 빠른 시작
 
-Agent에게 설치를 맡겨 보세요:
-
-```text
-https://tailremote.com/SKILL.md 를 읽고 이 컴퓨터에 TailRemote를 설치해 주세요.
-```
-
-또는 기존 방식대로 직접 설치하려면:
-
 | 플랫폼 | 요구 사항 | 직접 다운로드 |
 | :--- | :--- | :--- |
 | **macOS** | macOS 13.0+ (Apple Silicon) | [TailRemote-arm64.dmg](https://github.com/LewisOrton/tailremote/releases/latest/download/TailRemote-arm64.dmg) (0.50 MB) · [R2 미러](https://dl.tailremote.com/releases/latest/TailRemote-arm64.dmg) |

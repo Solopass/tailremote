@@ -60,14 +60,6 @@ std::wstring getText(HWND h) {
 }
 
 ShareTab loadShareTab() {
-    if (panel::isIsolated())
-        return ShareTab::Tailscale;
-    wchar_t buf[32]{};
-    DWORD sz = sizeof buf;
-    if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\TailRemote", L"ShareTab", RRF_RT_REG_SZ, nullptr, buf, &sz) ==
-            ERROR_SUCCESS &&
-        _wcsicmp(buf, L"direct") == 0)
-        return ShareTab::Direct;
     return ShareTab::Tailscale;
 }
 
@@ -329,6 +321,7 @@ void updateTooltipText(int target, const std::wstring &tipText) {
 void render(bool forceLayout) {
     if (!window || !IsWindow(window))
         return;
+    shareTab = ShareTab::Tailscale;
 
     auto &c = renderCache;
     bool needLayout = forceLayout || !c.initialized;
@@ -463,6 +456,8 @@ void render(bool forceLayout) {
     showIfChanged(DirCopyBtn, showExpanded);
     showIfChanged(DirResetBtn, showExpanded);
     showIfChanged(DirQrBtn, showExpanded && directQr.has_value());
+    showIfChanged(TabDirect, false);
+    showIfChanged(RemoteUnlock, false);
 
     enableIfChanged(DirToggle, model.reachable);
     enableIfChanged(DirCopyAiBtn, showDirect && hasDirectErr);
@@ -518,41 +513,13 @@ void render(bool forceLayout) {
         needLayout = true;
     }
 
-    set(FooterVersion, L"v" + tv::i18n::toWide(tv::updater::currentVersion()));
-    const bool nextFooterIcon = dialogs.updateApplyBusy || model.updateState != "idle";
-    if (!c.initialized || nextFooterIcon != c.footerIcon) {
-        c.footerIcon = nextFooterIcon;
-        c.updateState = model.updateState;
-        c.updateProgress = model.updateProgress;
+    set(FooterVersion, L"v" + tv::i18n::toWide(tv::currentVersion()));
+    if (c.footerIcon) {
+        c.footerIcon = false;
         needLayout = true;
-    } else if (model.updateState != c.updateState || std::fabs(model.updateProgress - c.updateProgress) >= 0.005) {
-        c.updateState = model.updateState;
-        c.updateProgress = model.updateProgress;
-        invalidateControl(FooterVersion);
     }
-
-    if (model.updateState == "verifying" || model.updateState == "installing") {
-        SetTimer(window, 8, 30, nullptr);
-    } else {
-        KillTimer(window, 8);
-    }
-
-    std::wstring footerTip;
-    if (model.updateState == "available" || model.updateState == "error") {
-        std::wstring ver = tv::i18n::toWide(model.updateAvailable.empty() && dialogs.activeUpdateInfo
-                                                ? dialogs.activeUpdateInfo->version
-                                                : model.updateAvailable);
-        footerTip = T(tv::i18n::Key::UpdateAvailableTitle);
-        if (!ver.empty()) footerTip += L" (v" + ver + L")";
-    } else if (model.updateState == "downloading") {
-        footerTip = T(tv::i18n::Key::UpdateDownloading);
-    } else if (model.updateState == "verifying") {
-        footerTip = T(tv::i18n::Key::UpdateVerifying);
-    } else if (model.updateState == "installing") {
-        footerTip = T(tv::i18n::Key::UpdateInstalling);
-    } else {
-        footerTip = T(tv::i18n::Key::UpdateCheckMenu);
-    }
+    KillTimer(window, 8);
+    std::wstring footerTip = L"v" + tv::i18n::toWide(tv::currentVersion());
     if (!c.initialized || footerTip != c.footerTooltip) {
         c.footerTooltip = footerTip;
         updateTooltipText(FooterVersion, footerTip);
@@ -586,29 +553,12 @@ void render(bool forceLayout) {
 }
 
 void apply(Snapshot next) {
-    if (directToggleInFlight || desiredDirectEnabled.has_value()) {
-        next.directEnabled = desiredDirectEnabled.value_or(model.directEnabled);
-    }
     const bool tsWentOffline = !model.url.empty() && next.url.empty();
     const bool tsCameOnline = model.url.empty() && !next.url.empty();
-    if (next.reachable) {
-        if (next.updateState == "idle" && !dialogs.updateApplyBusy) {
-            dialogs.activeUpdateInfo.reset();
-        }
-        if (dialogs.updateApplyBusy && next.updateState == "idle") {
-            next.updateState = model.updateState;
-            next.updateProgress = model.updateProgress;
-            next.updateAvailable = model.updateAvailable;
-            next.updateCurrent = model.updateCurrent;
-        }
-        if (!next.updateAvailable.empty()) {
-            dialogs.activeUpdateCurrentVer = next.updateCurrent.empty() ? tv::updater::currentVersion() : next.updateCurrent;
-        }
-    } else if (dialogs.activeUpdateInfo && next.updateState == "idle" && !dialogs.updateApplyBusy) {
-        next.updateState = "available";
-        next.updateAvailable = dialogs.activeUpdateInfo->version;
-        next.updateCurrent = dialogs.activeUpdateCurrentVer;
-    }
+    next.directEnabled = false;
+    next.remoteUnlock = false;
+    next.updateState = "idle";
+    next.updateAvailable.clear();
     hasFetched = true;
     model = std::move(next);
     render();

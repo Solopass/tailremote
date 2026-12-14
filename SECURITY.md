@@ -4,13 +4,12 @@
 
 TailRemote is designed around peer-to-peer, end-to-end encrypted remote access:
 
-- **Tailscale mode (default)**: All signaling and media run directly over your private Tailscale WireGuard tailnet via Tailscale Serve HTTPS (`7443`) and WebRTC DTLS/SRTP, with no third-party relay servers and no TailRemote account.
-- **LAN / VPN mode**: Uses a host-generated access token with per-IP rate limiting, HttpOnly/SameSite session cookies, and optional TLS. Do not expose the LAN / VPN port directly to the public internet.
-- **Privileged input (Remote Unlock)**: Uses a minimal local-only helper (`SMAppService` LaunchDaemon on macOS, Windows Service on Windows) that accepts input only from the authenticated local host process.
+- **Tailscale mode**: All signaling and media run over your private Tailscale WireGuard tailnet via Tailscale Serve HTTPS (`7443`) and WebRTC DTLS/SRTP, with no third-party relay servers and no TailRemote account. The Windows host in this tree listens on loopback only. Its UDP media socket accepts tailnet addresses and rejects other sources.
+- **LAN / VPN direct mode and Remote Unlock** are not part of this Windows build. The host is not installed as a LocalSystem service and does not answer the secure desktop or UAC.
 
 ## Release Integrity & Privacy
 
-- Official published releases on `github.com/LewisOrton/tailremote/releases` are built directly from public source on GitHub-hosted Actions runners and ship with SHA-256 checksums (`SHA256SUMS.txt`), GitHub build provenance attestations, and OS code signatures (Apple Developer ID signing and notarization on macOS; Authenticode EV on Windows when signing is configured; unsigned CI or fork builds are for testing only).
+- This private tree builds its own unsigned Windows artifacts from source in GitHub Actions. It does not use an external signing service or a borrowed Authenticode certificate. Upstream release signatures are not used.
 - TailRemote collects zero telemetry, analytics, or user data. All video, audio, and input stays peer-to-peer on your own network.
 
 ## Supported Versions

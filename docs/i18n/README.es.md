@@ -42,14 +42,6 @@
 
 ## Inicio rápido
 
-Pídele a tu agente que lo instale:
-
-```text
-Lee https://tailremote.com/SKILL.md e instala TailRemote en este equipo.
-```
-
-O, si prefieres el método tradicional:
-
 | Plataforma | Requisitos | Descarga directa |
 | :--- | :--- | :--- |
 | **macOS** | macOS 13.0+ (Apple Silicon) | [TailRemote-arm64.dmg](https://github.com/LewisOrton/tailremote/releases/latest/download/TailRemote-arm64.dmg) (0,50 MB) · [Espejo R2](https://dl.tailremote.com/releases/latest/TailRemote-arm64.dmg) |

@@ -17,6 +17,8 @@ using Microsoft::WRL::ComPtr;
 constexpr wchar_t kLegacyRuleName[] = L"TailRemote";
 constexpr wchar_t kUdpRuleName[] = L"TailRemote (UDP)";
 constexpr wchar_t kTcpRuleName[] = L"TailRemote (TCP)";
+// Tailscale CGNAT v4 and the tailnet IPv6 range. Signaling stays on loopback via Tailscale Serve.
+constexpr wchar_t kTailnetRemotes[] = L"100.64.0.0/10,fd7a:115c:a1e0::/48";
 constexpr long kAllProfiles =
     NET_FW_PROFILE2_DOMAIN | NET_FW_PROFILE2_PRIVATE | NET_FW_PROFILE2_PUBLIC;
 
@@ -158,7 +160,8 @@ bool ruleMatches(INetFwRule* rule, const std::wstring& programPath, long protoco
     if (FAILED(rule->get_LocalPorts(localPorts.put())) || !isUnrestrictedString(localPorts)) return false;
     if (FAILED(rule->get_RemotePorts(remotePorts.put())) || !isUnrestrictedString(remotePorts)) return false;
     if (FAILED(rule->get_LocalAddresses(localAddrs.put())) || !isUnrestrictedString(localAddrs)) return false;
-    if (FAILED(rule->get_RemoteAddresses(remoteAddrs.put())) || !isUnrestrictedString(remoteAddrs)) return false;
+    if (FAILED(rule->get_RemoteAddresses(remoteAddrs.put())) || !remoteAddrs ||
+        _wcsicmp(remoteAddrs, kTailnetRemotes) != 0) return false;
     if (FAILED(rule->get_ServiceName(serviceName.put())) || !isUnrestrictedString(serviceName)) return false;
     if (FAILED(rule->get_InterfaceTypes(ifaceTypes.put())) || !isUnrestrictedString(ifaceTypes, L"All")) return false;
     VARIANT ifaces;
@@ -182,6 +185,8 @@ bool addAllowRule(INetFwRules* rules, const wchar_t* name, const std::wstring& p
     if (FAILED(rule->put_Name(bName))) return false;
     if (FAILED(rule->put_ApplicationName(bApp))) return false;
     if (FAILED(rule->put_Protocol(protocol))) return false;
+    Bstr remotes(kTailnetRemotes);
+    if (!remotes || FAILED(rule->put_RemoteAddresses(remotes))) return false;
     if (FAILED(rule->put_Direction(NET_FW_RULE_DIR_IN))) return false;
     if (FAILED(rule->put_Action(NET_FW_ACTION_ALLOW))) return false;
     if (FAILED(rule->put_Profiles(NET_FW_PROFILE2_ALL))) return false;
@@ -251,6 +256,8 @@ bool ensureFirewallRules(const std::wstring& programPath) {
     }
 
     if (hasLegacy) removeRulesByName(rules.Get(), kLegacyRuleName);
+    // Direct-mode TCP on 0.0.0.0 is gone. Drop the wide inbound TCP allow.
+    removeRulesByName(rules.Get(), kTcpRuleName);
     for (auto& blockRule : blockRules) blockRule->put_Enabled(VARIANT_FALSE);
 
     bool ok = true;
@@ -258,10 +265,8 @@ bool ensureFirewallRules(const std::wstring& programPath) {
         removeRulesByName(rules.Get(), kUdpRuleName);
         ok = addAllowRule(rules.Get(), kUdpRuleName, target, NET_FW_IP_PROTOCOL_UDP) && ok;
     }
-    if (tcpTotal != 1 || tcpMatches != 1) {
-        removeRulesByName(rules.Get(), kTcpRuleName);
-        ok = addAllowRule(rules.Get(), kTcpRuleName, target, NET_FW_IP_PROTOCOL_TCP) && ok;
-    }
+    (void)tcpTotal;
+    (void)tcpMatches;
     return ok;
 }
 

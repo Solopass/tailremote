@@ -42,14 +42,6 @@
 
 ## 快速开始
 
-让你的 Agent 自动安装：
-
-```text
-请阅读 https://tailremote.com/SKILL.zh.md 并在这台电脑上安装 TailRemote。
-```
-
-或者，如果你更习惯传统方式：
-
 | 平台 | 系统要求 | 直接下载 |
 | :--- | :--- | :--- |
 | **macOS** | macOS 13.0+ (Apple Silicon) | [TailRemote-arm64.dmg](https://github.com/LewisOrton/tailremote/releases/latest/download/TailRemote-arm64.dmg) (0.50 MB) · [R2 镜像](https://dl.tailremote.com/releases/latest/TailRemote-arm64.dmg) |

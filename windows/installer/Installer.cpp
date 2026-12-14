@@ -1,6 +1,6 @@
 #include "I18n.h"
 #include "InstallerInternal.h"
-#include "Updater.h"
+#include "Version.h"
 #include "WinFs.h"
 #include <windows.h>
 #include <windowsx.h>
@@ -37,7 +37,7 @@ enum class State { Ready, Working, Done, Error };
 
 Mode gMode = Mode::Install;
 State gState = State::Ready;
-bool gOptRemoteUnlock = true;
+bool gOptRemoteUnlock = false;
 bool gOptDesktopShortcut = false;
 bool gWasUserHostRunning = false;
 bool gAutoRelaunched = false;
@@ -261,7 +261,7 @@ void layoutControls() {
     SetWindowTextW(gChangeBtn, T(i18n::Key::InstChangeFolder).c_str());
     SetWindowTextW(gPrivacyBtn, T(i18n::Key::InstPrivacyLink).c_str());
     bool showOpts = (gMode == Mode::Install && gState == State::Ready);
-    ShowWindow(gRemoteBtn, showOpts ? SW_SHOWNA : SW_HIDE);
+    ShowWindow(gRemoteBtn, SW_HIDE);
     ShowWindow(gDesktopBtn, showOpts ? SW_SHOWNA : SW_HIDE);
     ShowWindow(gChangeBtn, showOpts ? SW_SHOWNA : SW_HIDE);
     if (showOpts) {
@@ -269,7 +269,7 @@ void layoutControls() {
         MoveWindow(gDesktopBtn, px(48), px(154), cw - px(96), px(28), TRUE);
         MoveWindow(gChangeBtn, cw - px(48) - px(68), px(206), px(68), px(22), TRUE);
     }
-    ShowWindow(gPrivacyBtn, gMode == Mode::Install ? SW_SHOWNA : SW_HIDE);
+    ShowWindow(gPrivacyBtn, SW_HIDE);
     MoveWindow(gPrivacyBtn, px(28), ch - px(58), px(128), px(28), TRUE);
 
     int actW = px(144), actH = px(38);
@@ -359,7 +359,7 @@ void startWork() {
     HWND owner = gWnd;
     bool uninstall = (gMode == Mode::Uninstall);
     std::wstring dir = gInstallDir;
-    bool svc = gOptRemoteUnlock;
+    bool svc = false;
     bool desk = gOptDesktopShortcut;
 
     std::thread([owner, uninstall, dir, svc, desk] {
@@ -649,8 +649,6 @@ LRESULT CALLBACK wndProc(HWND w, UINT msg, WPARAM a, LPARAM b) {
             return 0;
         }
         if (id == IdRemoteUnlock && gState == State::Ready) {
-            gOptRemoteUnlock = !gOptRemoteUnlock;
-            InvalidateRect(gRemoteBtn, nullptr, FALSE);
             return 0;
         }
         if (id == IdDesktopShortcut && gState == State::Ready) {
@@ -663,7 +661,6 @@ LRESULT CALLBACK wndProc(HWND w, UINT msg, WPARAM a, LPARAM b) {
             return 0;
         }
         if (id == IdPrivacy) {
-            ShellExecuteW(w, L"open", L"https://tailremote.com/privacy", nullptr, nullptr, SW_SHOWNORMAL);
             return 0;
         }
         if (id == IdAction) {
@@ -695,7 +692,7 @@ LRESULT CALLBACK wndProc(HWND w, UINT msg, WPARAM a, LPARAM b) {
 int installer::runInstaller(HINSTANCE instance, int show) {
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     gLang = i18n::detectSystemLanguage();
-    gVersion = i18n::toWide(tv::updater::currentVersion());
+    gVersion = i18n::toWide(tv::currentVersion());
     gInstallDir = defaultInstallDir();
 
     int argc = 0;
@@ -783,7 +780,7 @@ int installer::runInstaller(HINSTANCE instance, int show) {
             return int(code);
         }
         std::wstring err;
-        bool installSvc = silentRemoteUnlock.value_or(isServiceInstalled());
+        bool installSvc = false;
         bool ok = gMode == Mode::Uninstall ? performUninstall(err)
                                            : performInstall(gInstallDir, installSvc, false, err);
         if (ok && gMode == Mode::Install) {

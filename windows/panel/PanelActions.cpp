@@ -197,21 +197,20 @@ static std::wstring redactTokens(const std::wstring &input) {
 void copyAiPrompt(const std::wstring &context, const std::wstring &rawError, const std::wstring &status,
                   UINT timerId) {
     const bool isZh = (appliedLanguage == "zh-Hans" || appliedLanguage == "zh-Hant");
-    const std::wstring ver = tv::i18n::toWide(
-        model.updateCurrent.empty() ? tv::updater::currentVersion() : model.updateCurrent);
+    const std::wstring ver = tv::i18n::toWide(tv::currentVersion());
     const std::wstring cleanCtx = redactTokens(context);
     const std::wstring cleanErr = redactTokens(rawError);
     const std::wstring cleanStatus = redactTokens(status);
     std::wstring prompt;
     if (isZh) {
-        prompt = L"参考 https://tailremote.com/SKILL.md 排查以下问题：\r\n"
+        prompt = L"根据下面的本地信息排查 TailRemote 问题，不要从网络拉取说明：\r\n"
                  L"平台: Windows\r\n"
                  L"版本: " + ver + L"\r\n"
                  L"场景: " + cleanCtx + L"\r\n"
                  L"错误: " + cleanErr + L"\r\n"
                  L"状态: " + cleanStatus;
     } else {
-        prompt = L"Troubleshoot this issue using https://tailremote.com/SKILL.md:\r\n"
+        prompt = L"Troubleshoot this TailRemote issue from the local details below:\r\n"
                  L"Platform: Windows\r\n"
                  L"Version: " + ver + L"\r\n"
                  L"Context: " + cleanCtx + L"\r\n"
@@ -223,42 +222,11 @@ void copyAiPrompt(const std::wstring &context, const std::wstring &rawError, con
 
 void copy() { copyTextToClipboard(model.url, 2); }
 
-void pumpDirectToggleQueue() {
-    if (directToggleInFlight || !desiredDirectEnabled.has_value())
-        return;
-    bool target = *desiredDirectEnabled;
-    desiredDirectEnabled.reset();
-    directToggleInFlight = true;
-    HWND owner = window;
-    std::thread([owner, target] {
-        auto doc = tv::MutJsonDoc::object();
-        doc.root().set("enabled", target);
-        auto err = updateDirect(doc.dump());
-        auto *ptr = err ? new std::wstring(*err) : nullptr;
-        if (!PostMessageW(owner, directToggleStepDone, target ? 1 : 0, (LPARAM)ptr))
-            delete ptr;
-    }).detach();
-}
+void pumpDirectToggleQueue() {}
 
-void toggleDirectOptimistic(bool next) {
-    model.directEnabled = next;
-    model.directError.clear();
-    desiredDirectEnabled = next;
-    if (!next && portWindow)
-        DestroyWindow(portWindow);
-    render();
-    pumpDirectToggleQueue();
-}
+void toggleDirectOptimistic(bool) {}
 
-void sendDirectAction(std::string payload) {
-    HWND owner = window;
-    std::thread([owner, payload = std::move(payload)] {
-        auto err = updateDirect(payload);
-        auto *ptr = err ? new std::wstring(*err) : nullptr;
-        if (!PostMessageW(owner, directDone, 0, (LPARAM)ptr))
-            delete ptr;
-    }).detach();
-}
+void sendDirectAction(std::string) {}
 
 
 void beginDiscovery(bool background) {
@@ -427,36 +395,8 @@ void activate(int id) {
         return;
     }
     switch (id) {
-    case RemoteUnlock: {
-        bool enable = !model.remoteUnlock;
-        serviceBusy = true;
-        render();
-        HWND owner = window;
-        std::thread([owner, enable] {
-            wchar_t selfPath[MAX_PATH]{};
-            GetModuleFileNameW(nullptr, selfPath, MAX_PATH);
-            auto hostExe = tv::fs::join(tv::fs::parentPath(selfPath), L"TailRemote.exe");
-            SHELLEXECUTEINFOW sei{sizeof sei};
-            sei.fMask = SEE_MASK_NOCLOSEPROCESS;
-            sei.hwnd = owner;
-            sei.lpVerb = L"runas";
-            sei.lpFile = hostExe.c_str();
-            sei.lpParameters = enable ? L"--install-service" : L"--uninstall-service";
-            sei.nShow = SW_HIDE;
-            DWORD err = 0;
-            if (!ShellExecuteExW(&sei)) {
-                err = GetLastError();
-            } else if (sei.hProcess) {
-                WaitForSingleObject(sei.hProcess, 15000);
-                DWORD code = 1;
-                if (GetExitCodeProcess(sei.hProcess, &code) && code != 0)
-                    err = code;
-                CloseHandle(sei.hProcess);
-            }
-            PostMessageW(owner, serviceDone, enable ? 1 : 0, LPARAM(err));
-        }).detach();
+    case RemoteUnlock:
         return;
-    }
     case WinMinBtn: {
         ShowWindow(window, SW_MINIMIZE);
         return;
@@ -491,33 +431,14 @@ void activate(int id) {
         }
         return;
     }
-    case FooterVersion: {
-        const bool isInFlight = dialogs.updateApplyBusy || model.updateState == "downloading" ||
-                                model.updateState == "verifying" || model.updateState == "installing";
-        if (isInFlight) return;
-        if (model.updateState == "available" || model.updateState == "error") {
-            startUpdateInstall();
-        } else {
-            startUpdateCheck(true);
-        }
+    case FooterVersion:
         return;
-    }
     case TabTailscale:
-    case TabDirect: {
-        ShareTab next = id == TabDirect ? ShareTab::Direct : ShareTab::Tailscale;
-        if (shareTab != next) {
-            shareTab = next;
-            saveShareTab(shareTab);
-            if (portWindow)
-                DestroyWindow(portWindow);
-            render();
-        }
         return;
-    }
-    case DirToggle: {
-        toggleDirectOptimistic(!model.directEnabled);
+    case TabDirect:
         return;
-    }
+    case DirToggle:
+        return;
     case DirPortPill: {
         openPortPopover();
         return;

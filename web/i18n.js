@@ -97,7 +97,7 @@ const DICT = {
     'time.dayAgo': '{n}d ago',
     'wol.sentVia': 'Wake packet sent via {host}',
     'wol.failed': 'Could not wake device',
-    'panel.relayFixPrompt': 'Read https://tailremote.com/SKILL.md and diagnose why TailRemote on {host} is relayed via {path}{detail}, then help me switch to a direct P2P connection.',
+    'panel.relayFixPrompt': 'TailRemote on {host} is relayed via {path}{detail}. Help switch it to a direct tailnet connection using only these local details.',
     'mode.retina': 'Retina',
     'mode.retinaAria': 'Retina scaling',
     'mode.retinaNote': 'macOS uses 1× or 2× scaling.',

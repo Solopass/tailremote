@@ -1,6 +1,7 @@
 #include "HostInternal.h"
 #include "DisplayModes.h"
 #include "Service.h"
+#include "Version.h"
 #include "VirtualDisplay.h"
 #include "WakeOnLAN.h"
 #include "WinFs.h"
@@ -139,41 +140,16 @@ void replyEmpty(Res& res, int status) {
     res.status = status;
     res.set_content("{}", "application/json");
 }
-void writeUpdateStatus(MutJsonVal out, const updater::RemoteSnapshot& s) {
-    out.set("current", s.current);
-    const char* stateStr = "idle";
-    switch (s.phase) {
-    case updater::RemotePhase::Idle:        stateStr = "idle"; break;
-    case updater::RemotePhase::Available:   stateStr = "available"; break;
-    case updater::RemotePhase::Downloading: stateStr = "downloading"; break;
-    case updater::RemotePhase::Verifying:   stateStr = "verifying"; break;
-    case updater::RemotePhase::Installing:  stateStr = "installing"; break;
-    case updater::RemotePhase::Error:       stateStr = "error"; break;
-    }
-    out.set("state", stateStr);
-    if (s.phase == updater::RemotePhase::Downloading) {
-        out.set("progress", std::clamp(s.progress, 0.0, 1.0));
-    }
-    if (s.phase == updater::RemotePhase::Error && !s.error.empty()) {
-        out.set("error", s.error);
-    }
-    if (s.phase != updater::RemotePhase::Idle && !s.available.empty()) {
-        out.set("available", s.available);
-        if (!s.notes.empty()) out.set("notes", s.notes);
-    }
-}
-
 void registerCommonRoutes(http::Server& srv, bool isDirect, const bool& test,
                           const bool& physicalModes, const std::wstring& web,
                           const std::function<bool(const Req&)>& local,
                           const std::function<std::vector<Display>()>& available,
                           std::mutex& mutex, Tailnet& net, Rtc& rtc, Transfer& transfer,
-                          updater::RemoteManager& updaterMgr,
-                          SessionMap& sessions, DirectConfig& directCfg,
-                          std::string& directError, std::string& lastSessionError,
+                          SessionMap& sessions,
+                          std::string& lastSessionError,
                           uint64_t& lastSessionErrorAtMs, bool& restorePending,
                           std::optional<std::chrono::steady_clock::time_point>& idleSince) {
-    auto ownerOf = [isDirect](const Req& r) { return isDirect ? directPeerIP(r) : peerIP(r); };
+    auto ownerOf = [](const Req& r) { return peerIP(r); };
     auto writeLanList = [](MutJsonVal arr, const std::vector<LanInterface>& lans) {
         for (const auto& iface : lans) {
             auto row = arr.pushObj();
@@ -230,7 +206,8 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, const bool& test,
                .set("refreshRate", d.refreshRate).set("primary", d.primary).set("isVirtual", false)
                .set("gpu", d.gpu).set("hdr", d.hdr);
         }
-        payload.set("connections", static_cast<uint64_t>(sessions.size()))
+        payload.set("version", currentVersion())
+               .set("connections", static_cast<uint64_t>(sessions.size()))
                .set("networkError", net.error)
                .set("launchAtLogin", launchAtLogin())
                .set("remoteUnlock", serviceInstalled())
@@ -271,13 +248,7 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, const bool& test,
         if (!lastSessionError.empty()) {
             payload.set("lastSessionError", lastSessionError);
         }
-        if (serviceInstalled()) {
-            auto childExit = lastServiceChildExit();
-            if (childExit.hasExitCode) payload.set("lastServiceChildExitCode", static_cast<uint64_t>(childExit.exitCode));
-            if (!childExit.at.empty()) payload.set("lastServiceChildExitAt", childExit.at);
-        }
-        writeUpdateStatus(payload.addObj("update"), updaterMgr.snapshot());
-        writeDirectStatus(payload.addObj("direct"), directCfg, directError, hostLocal);
+        payload.addObj("direct").set("enabled", false);
         const auto localLans = wol::activeLanInterfaces();
         writeLanList(payload.addArr("lan"), localLans);
         if (!isDirect && !localLans.empty()) {
@@ -325,9 +296,6 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, const bool& test,
                     }
                 }
             }
-        }
-        if (hostLocal) {
-            payload.set("skippedUpdateVersion", skippedUpdateVersion());
         }
         return doc;
     };
@@ -399,44 +367,6 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, const bool& test,
         auto out = MutJsonDoc::object();
         out.root().set("ok", true).set("mac", *mac).set("via", deviceName()).set("relayed", false);
         reply(res, out);
-    });
-    srv.Post("/api/update/check", [&, isDirect](const Req& r, Res& res) {
-        if (isDirect || !local(r)) return replyError(res, "Local access required.", 403);
-        bool manual = true;
-        if (!r.body.empty()) {
-            auto bodyDoc = JsonDoc::parse(r.body);
-            if (bodyDoc.root().isObject()) manual = bodyDoc.root().boolean("manual", true);
-        }
-        auto check = updaterMgr.checkNow(resolvedLanguage(), manual, skippedUpdateVersion());
-        auto doc = MutJsonDoc::object();
-        doc.root().set("ok", check.ok)
-                  .set("updateAvailable", check.updateAvailable)
-                  .set("currentVersion", check.currentVersion)
-                  .set("error", check.error);
-        writeUpdateStatus(doc.root().addObj("update"), updaterMgr.snapshot());
-        reply(res, doc);
-    });
-    srv.Post("/api/update/install", [&, isDirect](const Req& r, Res& res) {
-        const bool hostLocal = !isDirect && local(r);
-        bool relaunchPanel = false;
-        unsigned long panelPid = 0;
-        std::string manualLang;
-        if (hostLocal && !r.body.empty()) {
-            auto bodyDoc = JsonDoc::parse(r.body);
-            auto body = bodyDoc.root();
-            if (body.isObject()) {
-                relaunchPanel = body.boolean("relaunchPanel", false);
-                int64_t pidVal = body.i64("panelPid", 0);
-                if (pidVal > 0) panelPid = static_cast<unsigned long>(pidVal);
-                if (body.boolean("manual", false)) manualLang = resolvedLanguage();
-            }
-        }
-        if (!updaterMgr.installAvailable(relaunchPanel, panelPid, manualLang)) {
-            return replyError(res, "No update available.", 409);
-        }
-        auto doc = MutJsonDoc::object();
-        writeUpdateStatus(doc.root().addObj("update"), updaterMgr.snapshot());
-        reply(res, doc);
     });
     auto displayModeRoute = [&, ownerOf](const Req& r, Res& res) {
         if (!physicalModes) return replyError(res, "Physical display modes unavailable", 404);
@@ -532,28 +462,10 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, const bool& test,
             return replyError(res, "Invalid display dimensions", 400);
         bool hiDPI = body.boolean("hiDPI", false);
         if (!vdd::isDriverInstalled()) {
-            if (vdd::isProcessElevated()) {
-                int pxW = std::clamp(reqW * (hiDPI ? 2 : 1), 640, 5120) & ~1;
-                int pxH = std::clamp(reqH * (hiDPI ? 2 : 1), 480, 2880) & ~1;
-                auto inst = vdd::downloadAndInstallDriverSilent(pxW, pxH, true);
-                if (!inst.ok) {
-                    return replyError(res, inst.error.empty() ? "Could not install Virtual Display Driver." : inst.error, 500);
-                }
-                auto list = available();
-                auto d = std::find_if(list.begin(), list.end(), [](const auto& item){ return vdd::isVirtualOutput(item.name); });
-                if (d != list.end() &&
-                    (d->bounds.right - d->bounds.left) == pxW &&
-                    (d->bounds.bottom - d->bounds.top) == pxH) {
-                    auto outDoc = MutJsonDoc::object();
-                    modes::writeRow(outDoc.root(), *d);
-                    return reply(res, outDoc);
-                }
-            } else {
-                auto outDoc = MutJsonDoc::object();
-                outDoc.root().set("error", "Virtual Display Driver is not installed. Click Add Virtual Display in the TailRemote panel on Windows to install it in one click.")
-                             .set("code", "vdd-not-installed");
-                return reply(res, outDoc, 412);
-            }
+            auto outDoc = MutJsonDoc::object();
+            outDoc.root().set("error", "Virtual Display Driver is not installed. Install Virtual-Display-Driver 26.12.3 (x64 Driver Only) manually from the VirtualDrivers GitHub release, then try again. This build does not download it.")
+                         .set("code", "vdd-not-installed");
+            return reply(res, outDoc, 412);
         }
         std::string err;
         if (!vdd::setVirtualDisplay(reqW, reqH, hiDPI, err)) {
@@ -597,7 +509,7 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, const bool& test,
     srv.Get("/api/displays/{id}/modes",displayModeRoute);
     srv.Post("/api/displays/{id}/mode",displayModeRoute);
     registerSessionRoutes(srv, isDirect, test, local, available, mutex, net, rtc, transfer,
-                          sessions, directCfg, lastSessionError, lastSessionErrorAtMs, idleSince);
+                          sessions, lastSessionError, lastSessionErrorAtMs, idleSince);
     srv.Get("/icon-180.png", [web](const Req&, Res& res){
         if (res.file(fs::join(web, L"icon-180.png"), "image/png")) return;
         auto png = cachedAppleTouchIconPng();
@@ -606,13 +518,11 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, const bool& test,
         res.set_header("Cache-Control", "public, max-age=86400");
     });
     auto serveIndexHtml = [&, web, isDirect, buildStatusDoc](const Req& r, Res& res) {
-        bool allowInline = !isDirect;
         if (isDirect) {
-            std::string tok;
-            { std::lock_guard lock(mutex); tok = directCfg.token; }
-            allowInline = res.headers.contains("Set-Cookie") || isDirectCookieValid(r, tok);
+            res.status = 404;
+            return;
         }
-        if (allowInline && r.method == "GET") {
+        if (r.method == "GET") {
             std::string html = readSmallFile(fs::join(web, L"index.html"));
             auto pos = html.find("<script");
             if (!html.empty() && pos != std::string::npos) {

@@ -817,14 +817,8 @@ bool performInstall(const std::wstring &targetDirStr, bool installService, bool 
     setRegDw(HKEY_LOCAL_MACHINE, kUninstKey, L"NoModify", 1);
     setRegDw(HKEY_LOCAL_MACHINE, kUninstKey, L"NoRepair", 1);
 
-    if (installService) {
-        DWORD svcCode = 1;
-        if (!runHidden(hostExe, L"\"" + hostExe + L"\" --install-service", 20000, &svcCode) ||
-            svcCode != 0) {
-            errOut = L"Could not install or start the Remote Unlock service (code " + std::to_wstring(svcCode) + L").";
-            return false;
-        }
-    } else if (isServiceInstalled()) {
+    (void)installService;
+    if (isServiceInstalled()) {
         DWORD svcCode = 1;
         if (!runHidden(hostExe, L"\"" + hostExe + L"\" --uninstall-service", 15000, &svcCode) ||
             svcCode != 0) {
