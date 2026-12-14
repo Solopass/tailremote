@@ -62,6 +62,12 @@ inline DesktopSyncState syncThreadInputDesktopDetailed() {
 
     DWORD inputNameErr = ERROR_SUCCESS;
     const std::wstring inputName = desktopObjectName(input, &inputNameErr);
+    // Never follow the secure desktop (Winlogon / UAC). This build runs as the
+    // logged-in user and does not answer lock-screen or UAC prompts.
+    if (!inputName.empty() && _wcsicmp(inputName.c_str(), L"Default") != 0) {
+        CloseDesktop(input);
+        return state;
+    }
     HDESK current = GetThreadDesktop(GetCurrentThreadId());
     const std::wstring currentName = desktopObjectName(current);
 
@@ -69,7 +75,7 @@ inline DesktopSyncState syncThreadInputDesktopDetailed() {
         _wcsicmp(inputName.c_str(), currentName.c_str()) == 0) {
         CloseDesktop(input);
         state.attachedToInput = true;
-        state.isSecure = (_wcsicmp(inputName.c_str(), L"Default") != 0);
+        state.isSecure = false;
         return state;
     }
 
@@ -86,7 +92,7 @@ inline DesktopSyncState syncThreadInputDesktopDetailed() {
     holder.owned = input;
     state.changed = true;
     state.attachedToInput = true;
-    state.isSecure = !inputName.empty() && (_wcsicmp(inputName.c_str(), L"Default") != 0);
+    state.isSecure = false;
     if (inputName.empty() && inputNameErr != ERROR_SUCCESS) {
         state.lastError = inputNameErr;
     }

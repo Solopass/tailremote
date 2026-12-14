@@ -4,8 +4,6 @@
 #include "I18n.h"
 #include "Service.h"
 #include "Tailnet.h"
-#include "Updater.h"
-#include "VirtualDisplay.h"
 #include "WinFs.h"
 #include <windows.h>
 #include <shellapi.h>
@@ -115,14 +113,12 @@ LRESULT CALLBACK messages(HWND window, UINT msg, WPARAM w, LPARAM l) {
         auto lang = tv::resolvedLanguage();
         HMENU menu = CreatePopupMenu();
         AppendMenuW(menu, MF_STRING, 1, tv::i18n::tr(lang, tv::i18n::Key::TrayOpen).c_str());
-        AppendMenuW(menu, MF_STRING, 3, tv::i18n::tr(lang, tv::i18n::Key::TrayCheckUpdates).c_str());
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(menu, MF_STRING, 2, tv::i18n::tr(lang, tv::i18n::Key::TrayQuit).c_str());
         POINT pt{}; GetCursorPos(&pt); SetForegroundWindow(window);
         auto choice = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, window, nullptr);
         DestroyMenu(menu);
         if (choice == 1) panel();
-        if (choice == 3) panel(L"--check-updates");
         if (choice == 2 && IsWindow(window)) DestroyWindow(window);
         return 0;
     }
@@ -143,53 +139,17 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int show) {
                 LocalFree(wargv);
                 return tv::runPanel(instance, args ? args : L"", show);
             }
-            if (wargc >= 2 && std::wstring_view(wargv[1]) == L"--apply-update") {
-                std::vector<std::wstring> uargs;
-                for (int i = 1; i < wargc; ++i) uargs.emplace_back(wargv[i]);
-                LocalFree(wargv);
-                return tv::updater::runApplyUpdate(uargs);
-            }
-            if (wargc >= 2 && std::wstring_view(wargv[1]) == L"--install-vdd") {
-                std::vector<std::wstring> vargs;
-                for (int i = 1; i < wargc; ++i) vargs.emplace_back(wargv[i]);
-                LocalFree(wargv);
-                return tv::vdd::runInstallVdd(vargs);
-            }
             LocalFree(wargv);
         }
     }
     auto cliArgs = tv::commandLineArgs();
     if (tv::isCliCommand(cliArgs)) return tv::runCli(cliArgs, true);
     std::wstring_view arg(args ? args : L"");
-    if (arg == L"--service") return tv::runService();
-    if (arg == L"--install-service") return tv::installService();
+    if (arg == L"--service" || arg == L"--install-service" || arg == L"--host") return 1;
     if (arg == L"--uninstall-service") return tv::uninstallService();
-    if (arg == L"--host") {
-        HANDLE single = CreateMutexW(nullptr, FALSE, L"Global\\TailRemote.Host");
-        if (!single) return 1;
-        if (GetLastError() == ERROR_ALREADY_EXISTS) { CloseHandle(single); return 0; }
-        HANDLE stopEvt = OpenEventW(SYNCHRONIZE, FALSE, L"Global\\TailRemote.ServiceStop");
-        std::thread watcher([stopEvt] {
-            if (!stopEvt) return;
-            WaitForSingleObject(stopEvt, INFINITE);
-            quitting = true;
-            CloseHandle(stopEvt);
-        });
-        int result = 0;
-        RoInitialize(RO_INIT_MULTITHREADED);
-        std::string err;
-        if (!tv::serve(false, quitting, nullptr, nullptr, nullptr, &err)) {
-            OutputDebugStringA(err.c_str());
-            result = 1;
-        }
-        RoUninitialize();
-        quitting = true;
-        if (watcher.joinable()) watcher.detach();
-        CloseHandle(single);
-        return result;
-    }
-
-    const bool serviceMode = tv::serviceManaged() || isServiceHostRunning();
+    // Drop a previously installed Remote Unlock service when this process can.
+    tv::uninstallService();
+    bool serviceMode = false;
     HANDLE hostSingle = nullptr;
     if (!serviceMode) {
         hostSingle = CreateMutexW(nullptr, FALSE, L"Local\\TailRemote.Host");

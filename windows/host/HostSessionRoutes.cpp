@@ -65,10 +65,10 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, const bool& test,
                            const std::function<bool(const Req&)>& local,
                            const std::function<std::vector<Display>()>& available,
                            std::mutex& mutex, Tailnet& net, Rtc& rtc, Transfer& transfer,
-                           SessionMap& sessions, DirectConfig& directCfg,
+                           SessionMap& sessions,
                            std::string& lastSessionError, uint64_t& lastSessionErrorAtMs,
                            std::optional<std::chrono::steady_clock::time_point>& idleSince) {
-    auto ownerOf = [isDirect](const Req& r) { return isDirect ? directPeerIP(r) : peerIP(r); };
+    auto ownerOf = [](const Req& r) { return peerIP(r); };
     auto control = [&, ownerOf](const Req& r, Res& res){
         std::vector<std::shared_ptr<Session>> kicked;
         bool active = false;
@@ -120,19 +120,12 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, const bool& test,
         {
             std::lock_guard lock(mutex);
             if (sessions.size() >= 8) return replyError(res, "Host session limit reached", 429);
-            if (isDirect) {
-                if (!directCfg.enabled || !isDirectCookieValid(r, directCfg.token)) {
-                    return replyError(res, "Authentication required.", 401);
-                }
-                ip = resolveDirectHostIP(r.get_header_value("Host"), owner);
-                if (ip.empty()) return replyError(res, "No active IPv4 interface available for Direct Network.", 500);
-            } else {
-                ip = net.ip;
-                if (ip.empty()) return replyError(res, "No Tailscale IPv4 address", 400);
-                if (!test) {
-                    for (const auto& peer : net.peers) for (const auto& address : peer.ips)
-                        if (address == owner) dns = peer.dns;
-                }
+            if (isDirect) return replyError(res, "Direct Network is disabled.", 404);
+            ip = net.ip;
+            if (ip.empty()) return replyError(res, "No Tailscale IPv4 address", 400);
+            if (!test) {
+                for (const auto& peer : net.peers) for (const auto& address : peer.ips)
+                    if (address == owner) dns = peer.dns;
             }
             auto outputs=available();
             auto d=std::find_if(outputs.begin(),outputs.end(),[&](const auto& display){return display.id==displayID;});
@@ -151,11 +144,11 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, const bool& test,
             if (sessions.size() >= 8) {
                 rejectStatus = 429;
                 rejectMsg = "Host session limit reached";
-            } else if (isDirect && (!directCfg.enabled || !isDirectCookieValid(r, directCfg.token))) {
-                rejectStatus = 401;
-                rejectMsg = "Authentication required.";
+            } else if (isDirect) {
+                rejectStatus = 404;
+                rejectMsg = "Direct Network is disabled.";
             } else {
-                sessions.emplace(key, Active{owner, targetDisplay.id, ip, isDirect, session});
+                sessions.emplace(key, Active{owner, targetDisplay.id, ip, false, session});
                 idleSince.reset();
             }
         }
@@ -187,16 +180,8 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, const bool& test,
         std::string codec = offer.str("codec");
         std::string preferred = offer.str("preferredCodec");
         std::string sdp, ansErr;
-        if (!session->answer(offer.str("sdp"), ip, offer.boolean("audio",false), sdp, ansErr, codec, preferred, isDirect)) {
+        if (!session->answer(offer.str("sdp"), ip, offer.boolean("audio",false), sdp, ansErr, codec, preferred, false)) {
             return failOffer(ansErr.empty() ? "Session offer failed" : ansErr);
-        }
-        if (isDirect) {
-            std::lock_guard lock(mutex);
-            if (!directCfg.enabled || !isDirectCookieValid(r, directCfg.token) ||
-                sessions.find(key) == sessions.end()) {
-                sessions.erase(key);
-                return replyError(res, "Authentication required.", 401);
-            }
         }
         auto doc = MutJsonDoc::object();
         doc.root().set("sessionID", key)

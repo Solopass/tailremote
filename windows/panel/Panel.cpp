@@ -90,19 +90,7 @@ static void syncPeerNameTooltip(int idx) {
     }
 }
 
-void openTroubleshootingDocs() {
-    const wchar_t *path = L"/docs#troubleshooting";
-    if (model.language == "zh-Hans") path = L"/zh/docs#troubleshooting";
-    else if (model.language == "zh-Hant") path = L"/zh-tw/docs#troubleshooting";
-    else if (model.language == "ja") path = L"/ja/docs#troubleshooting";
-    else if (model.language == "ko") path = L"/ko/docs#troubleshooting";
-    else if (model.language == "de") path = L"/de/docs#troubleshooting";
-    else if (model.language == "fr") path = L"/fr/docs#troubleshooting";
-    else if (model.language == "es") path = L"/es/docs#troubleshooting";
-    else if (model.language == "pt") path = L"/pt/docs#troubleshooting";
-    std::wstring url = std::wstring(L"https://tailremote.com") + path;
-    openUrl(url);
-}
+void openTroubleshootingDocs() {}
 
 static int hitControl(POINT pt) {
     for (int id = QR; id < int(controls.size()); ++id) {
@@ -625,81 +613,10 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM a, LPARAM b) {
             invalidateControl(id);
         return 0;
     }
-    case updateChecked: {
-        std::unique_ptr<tv::updater::CheckResult> res((tv::updater::CheckResult *)b);
-        updateCheckBusy = false;
-        if (!window || !IsWindow(w) || !res)
-            return 0;
-        bool manual = a != 0;
-        if (!res->ok) {
-            if (manual) {
-                auto body = tv::i18n::format(T(tv::i18n::Key::UpdateCheckFailedBodyFmt), L"{error}",
-                                             tv::i18n::toWide(res->error));
-                MessageBoxW(window, body.c_str(), T(tv::i18n::Key::UpdateCheckFailedTitle).c_str(), MB_ICONWARNING);
-            }
-            return 0;
-        }
-        if (res->updateAvailable) {
-            if (!res->info.urls.empty() && !res->info.sha256.empty()) {
-                dialogs.activeUpdateInfo = res->info;
-            } else {
-                dialogs.activeUpdateInfo.reset();
-            }
-            dialogs.activeUpdateCurrentVer = res->currentVersion;
-            if (!dialogs.updateApplyBusy && model.updateState != "downloading" &&
-                model.updateState != "verifying" && model.updateState != "installing") {
-                model.updateState = "available";
-                model.updateCurrent = res->currentVersion;
-                model.updateAvailable = res->info.version;
-                render();
-            }
-        } else {
-            dialogs.activeUpdateInfo.reset();
-            if (!dialogs.updateApplyBusy && model.updateState != "downloading" &&
-                model.updateState != "verifying" && model.updateState != "installing" &&
-                model.updateState != "idle") {
-                model.updateState = "idle";
-                model.updateAvailable.clear();
-                render();
-            }
-            if (manual) {
-                auto body = tv::i18n::format(T(tv::i18n::Key::UpdateUpToDateBodyFmt), L"{version}",
-                                             tv::i18n::toWide(res->currentVersion));
-                MessageBoxW(window, body.c_str(), T(tv::i18n::Key::UpdateUpToDateTitle).c_str(), MB_ICONINFORMATION);
-            }
-        }
+    case updateChecked:
+    case updateStageMsg:
+    case updateApplied:
         return 0;
-    }
-    case updateStageMsg: {
-        if (!window || !IsWindow(w))
-            return 0;
-        auto st = static_cast<tv::updater::ApplyStage>(a);
-        if (st == tv::updater::ApplyStage::Downloading) {
-            model.updateState = "downloading";
-            if (b >= 0 && b <= 1000) model.updateProgress = double(b) / 1000.0;
-        } else if (st == tv::updater::ApplyStage::Verifying) {
-            model.updateState = "verifying";
-            model.updateProgress = 1.0;
-        } else {
-            model.updateState = "installing";
-            model.updateProgress = 1.0;
-        }
-        render();
-        return 0;
-    }
-    case updateApplied: {
-        std::unique_ptr<tv::updater::ApplyResult> res((tv::updater::ApplyResult *)b);
-        updateApplyBusy = false;
-        if (!window || !IsWindow(w))
-            return 0;
-        if (res && res->ok) {
-            DestroyWindow(window);
-            return 0;
-        }
-        model.updateState = "error";
-        render();
-        return 0;
-    }
     case fetched: {
         std::unique_ptr<Snapshot> result((Snapshot *)b);
         busy = false;

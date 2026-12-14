@@ -42,14 +42,6 @@
 
 ## クイックスタート
 
-Agent にインストールを任せる：
-
-```text
-https://tailremote.com/SKILL.md を読んで、このマシンに TailRemote をインストールしてください。
-```
-
-従来の手順で手動インストールする場合：
-
 | プラットフォーム | 要件 | 直接ダウンロード |
 | :--- | :--- | :--- |
 | **macOS** | macOS 13.0+ (Apple Silicon) | [TailRemote-arm64.dmg](https://github.com/LewisOrton/tailremote/releases/latest/download/TailRemote-arm64.dmg) (0.50 MB) · [R2 ミラー](https://dl.tailremote.com/releases/latest/TailRemote-arm64.dmg) |

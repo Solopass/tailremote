@@ -1,22 +1,7 @@
 name: Build Windows (Unsigned)
 
 on:
-  push:
-    branches:
-      - main
-    tags:
-      - 'v*'
-    paths-ignore:
-      - 'README.md'
-      - 'README.*.md'
-      - 'SECURITY.md'
-      - 'CHANGELOG.md'
-      - 'docs/**'
-      - 'macos/**'
-      - 'scripts/extract-changelog.py'
-      - '.github/workflows/close-prs.yml'
-      - '.github/workflows/release.yml'
-      - '.github/workflows/ci-checks.yml'
+  pull_request:
   workflow_dispatch:
 
 permissions:
